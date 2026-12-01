@@ -34,7 +34,7 @@ def events_window(now: datetime, tz: str, hours: int = 24) -> list[dict]:
         day = today + timedelta(days=day_offset)
         events.append(
             {
-                "title": "Mock calendar (ICS not wired yet)",
+                "title": "Mock calendar",
                 "start": datetime.combine(day, time(0, 0), zone).isoformat(),
                 "end": datetime.combine(day + timedelta(days=1), time(0, 0), zone).isoformat(),
                 "all_day": True,

@@ -9,8 +9,9 @@
   --bad: #ff5a5a;
   --ok: #2fd27a;
   --gap: 1.2vh;
-  /* vmin: the same scale in landscape and in the Model X's portrait screen. */
-  font-size: clamp(13px, 1.6vmin, 30px);
+  /* Sized for the 2018 Model X browser: 856x1096 (full) and 856x668 (split) CSS px
+     at DPR 1.38. Both land at ~18 px; desktop caps at 24 px. */
+  font-size: clamp(14px, min(2.1vw, 2.7vh), 24px);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
@@ -23,7 +24,7 @@ h2 { margin: 0; font-size: 1.5rem; font-weight: 600; letter-spacing: .02em; }
   grid-template-areas: "cal wx" "cal radar"; }
 .tile { background: var(--tile); border: 1px solid var(--line); border-radius: 1.2rem;
   padding: 1.2rem 1.4rem; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-.tile > header { display: flex; justify-content: space-between; align-items: baseline;
+.tile > header { display: flex; justify-content: space-between; align-items: center;
   margin-bottom: .8rem; }
 .sub { color: var(--dim); font-size: 1rem; }
 .cal { grid-area: cal; } .wx { grid-area: wx; } .radar { grid-area: radar; padding: 1rem; }
@@ -34,8 +35,8 @@ h2 { margin: 0; font-size: 1.5rem; font-weight: 600; letter-spacing: .02em; }
   margin-bottom: 1rem; }
 .next:empty { display: none; }
 .next .label { color: var(--accent); font-size: .95rem; text-transform: uppercase; letter-spacing: .08em; }
+.next .label .when { color: var(--dim); text-transform: none; letter-spacing: 0; font-size: 1rem; }
 .next .title { font-size: 1.9rem; font-weight: 600; margin: .2rem 0; }
-.next .when { font-size: 1.3rem; color: var(--dim); }
 .next .countdown { font-size: 2.6rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--fg); }
 .next.now { background: #0f3320; border-color: #2a7a4a; }
 .next.now .label { color: var(--ok); }
@@ -51,7 +52,7 @@ h2 { margin: 0; font-size: 1.5rem; font-weight: 600; letter-spacing: .02em; }
   font-size: .95rem; text-transform: uppercase; letter-spacing: .08em; display: block; }
 
 /* weather */
-.now { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto;
+.wx-now { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto;
   column-gap: 1.6rem; align-items: end; }
 .temp { font-size: 6rem; font-weight: 200; line-height: .9; grid-row: span 2; }
 .cond { font-size: 1.8rem; font-weight: 500; }
@@ -65,9 +66,10 @@ h2 { margin: 0; font-size: 1.5rem; font-weight: 600; letter-spacing: .02em; }
 .hourly { list-style: none; margin: auto 0 0; padding: 0; display: grid;
   grid-template-columns: repeat(12, 1fr); gap: .4rem; }
 .hourly li { text-align: center; background: #0b0f14; border-radius: .6rem; padding: .5rem .1rem; }
-.hourly .h { color: var(--dim); font-size: .95rem; }
+.hourly .h { color: var(--dim); font-size: .95rem; white-space: nowrap; }
 .hourly .tf { font-size: 1.5rem; font-weight: 600; margin: .2rem 0; }
-.hourly .pop { color: var(--accent); font-size: .95rem; min-height: 1.2em; }
+.hourly .pop { color: var(--accent); font-size: .95rem; }
+.hourly .pop:empty { display: none; }
 .hourly img { width: 2.4rem; height: 2.4rem; border-radius: .4rem; }
 
 /* radar */
@@ -79,15 +81,42 @@ h2 { margin: 0; font-size: 1.5rem; font-weight: 600; letter-spacing: .02em; }
 /* status */
 .status { height: 2.4rem; display: flex; align-items: center; gap: .6rem; padding: 0 1.4rem;
   color: var(--dim); font-size: 1rem; }
+#fs { margin-left: auto; font: inherit; font-size: 1rem; color: var(--fg); background: #1b2330;
+  border: 1px solid var(--line); border-radius: .6rem; padding: .25rem .9rem; }
+:fullscreen #fs { display: none; }
 .dot { width: .8rem; height: .8rem; border-radius: 50%; background: var(--warn); }
 .dot.live { background: var(--ok); } .dot.down { background: var(--bad); }
 .stale .tile { opacity: .82; }
 
 /* Portrait (2018 Model X expanded view): weather on top, calendar, then radar. */
+/* Narrow (the car is 856 px wide in both views): 8 hours, smaller hero temp. */
+@media (max-width: 1000px) {
+  .hourly { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  .hourly li:nth-child(n+9) { display: none; }
+  .temp { font-size: 4.6rem; }
+  .cond { font-size: 1.5rem; }
+  .next .title { font-size: 1.6rem; }
+  .next .countdown { font-size: 2.2rem; }
+  .clock { font-size: 1.8rem; white-space: nowrap; }
+}
+
+/* Short (the car's split view is 668 px tall): compact weather so the strip fits. */
+@media (max-height: 760px) {
+  .temp { font-size: 3.6rem; }
+  .cond { font-size: 1.3rem; } .meta { font-size: 1rem; }
+  .hourly li { padding: .3rem .1rem; }
+  .hourly img { width: 1.7rem; height: 1.7rem; }
+  .hourly .tf { font-size: 1.2rem; margin: .1rem 0; }
+  .hourly .pop { display: none; }
+  .tile { padding: .9rem 1.1rem; }
+  .next { padding: .7rem 1rem; margin-bottom: .6rem; }
+  .events li { padding: .4rem 0; font-size: 1.1rem; }
+}
+
 @media (orientation: portrait) {
-  .grid { grid-template-columns: 1fr; grid-template-rows: auto 38fr 42fr;
+  .grid { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 3fr) minmax(0, 2fr);
     grid-template-areas: "wx" "cal" "radar"; }
-  .hourly { grid-template-columns: repeat(12, minmax(0, 1fr)); margin-top: 1rem; }
+  .hourly { margin-top: 1rem; }
   .hourly img { width: 2rem; height: 2rem; }
   .temp { font-size: 5rem; }
 }

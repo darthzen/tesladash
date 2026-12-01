@@ -45,8 +45,10 @@
         return;
       }
       if (day !== lastDay) { html += '<li class="daybreak">' + esc(fmtDay.format(st)) + "</li>"; lastDay = day; }
-      var cls = en.getTime() <= now ? "past" : "";
-      if (!nextEv && en.getTime() > now) { nextEv = e; cls = "next-row"; }
+      // Finished events are dropped: the car's tile is short, upcoming ones matter.
+      if (en.getTime() <= now) return;
+      var cls = "";
+      if (!nextEv) { nextEv = e; return; }   // shown in the card above, not repeated
       html += '<li class="' + cls + '"><span class="t">' + esc(fmtTime.format(st)) + '</span><span><span class="ttl">' +
         esc(e.title) + "</span>" + (e.location ? '<br><span class="loc">' + esc(e.location) + "</span>" : "") + "</span></li>";
     });
@@ -55,10 +57,10 @@
     if (!nextEv) { next.innerHTML = ""; next.className = "next"; return; }
     var s = new Date(nextEv.start).getTime(), en2 = new Date(nextEv.end).getTime(), inProgress = s <= now;
     next.className = "next" + (inProgress ? " now" : "");
-    next.innerHTML = '<div class="label">' + (inProgress ? "Now" : "Next") + '</div><div class="title">' + esc(nextEv.title) +
-      '</div><div class="when">' + esc(fmtTime.format(new Date(s))) + " – " + esc(fmtTime.format(new Date(en2))) +
-      (nextEv.location ? " · " + esc(nextEv.location) : "") + '</div><div class="countdown">' +
-      (inProgress ? dur(en2 - now) + " left" : "in " + dur(s - now)) + "</div>";
+    next.innerHTML = '<div class="label">' + (inProgress ? "Now" : "Next") + ' · <span class="when">' +
+      esc(fmtTime.format(new Date(s))) + " – " + esc(fmtTime.format(new Date(en2))) +
+      (nextEv.location ? " · " + esc(nextEv.location) : "") + '</span></div><div class="title">' + esc(nextEv.title) +
+      '</div><div class="countdown">' + (inProgress ? dur(en2 - now) + " left" : "in " + dur(s - now)) + "</div>";
   }
 
   // ----------------------------------------------------------------- weather
@@ -149,7 +151,7 @@
       // Place labels above the radar so towns stay readable through precipitation.
       map.createPane("labels"); map.getPane("labels").style.zIndex = 450; map.getPane("labels").style.pointerEvents = "none";
       L.tileLayer(ESRI + "World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", { maxZoom: 10, pane: "labels" }).addTo(map);
-      L.circleMarker([lat, lon], { radius: 6, color: "#3ea6ff", weight: 2, fillOpacity: 0.6 }).addTo(map);
+      var car = L.circleMarker([lat, lon], { radius: 7, color: "#3ea6ff", weight: 2, fillOpacity: 0.7 }).addTo(map);
       window.__tesladashMap = map;
 
       var layers = [], frames = [], idx = 0, timer = null;
@@ -180,10 +182,16 @@
       refresh();
       setInterval(refresh, 10 * 60 * 1000);
 
+      // Follow the car: the Model X browser gives a GPS fix (with speed and heading)
+      // even while driving. Recenter only after ~2 km of movement so the map is calm.
       if (navigator.geolocation) {
-        navigator.geolocation.getCurrentPosition(function (p) {
-          map.setView([p.coords.latitude, p.coords.longitude], map.getZoom());
-        }, function () { /* denied or unavailable: stay on the default */ }, { timeout: 10000, maximumAge: 300000 });
+        var last = null;
+        navigator.geolocation.watchPosition(function (p) {
+          var ll = [p.coords.latitude, p.coords.longitude];
+          car.setLatLng(ll);
+          if (!last || map.distance(last, ll) > 2000) { map.setView(ll, map.getZoom()); last = ll; }
+        }, function () { /* denied or unavailable: stay on the default */ },
+        { enableHighAccuracy: true, timeout: 20000, maximumAge: 30000 });
       }
     });
   }
@@ -201,6 +209,22 @@
     var go = function () { startRadar(c.lat, c.lon); };
     if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 2000 }); else setTimeout(go, 500);
   }).catch(function () { setTimeout(function () { startRadar(30.47, -97.62); }, 500); });
+
+  // Keep the screen on while the dashboard is showing (works in the car's browser).
+  var wake = null;
+  function holdWake() {
+    if (!navigator.wakeLock || document.hidden) return;
+    navigator.wakeLock.request("screen").then(function (l) { wake = l; }).catch(function () { /* needs a tap first */ });
+  }
+  holdWake();
+  document.addEventListener("visibilitychange", holdWake);
+
+  // Full screen hides the browser's address bar and toolbar; needs a tap.
+  $("fs").addEventListener("click", function () {
+    var el = document.documentElement, f = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (f) Promise.resolve(f.call(el)).catch(function () {});
+    holdWake();
+  });
 
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(function () { /* unsupported in this browser */ });

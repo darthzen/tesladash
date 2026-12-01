@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tesla Screen Probe</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0b10;--ink:#ffffff;--dim:#a9acb8;--acc:#ffd400;--band:#16161f}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:22px/1.3 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+#page{position:relative;min-height:3000px;padding:56px 24px 24px 96px}
+.vr{position:absolute;left:0;top:0;width:84px;height:3000px;pointer-events:none}
+.vr div{position:absolute;left:0;width:84px;height:100px;border-top:3px solid var(--acc);font-weight:800;font-size:22px;color:var(--acc);padding:4px 6px}
+.vr div:nth-child(odd){background:var(--band)}
+.hr{position:absolute;left:0;top:0;height:44px;width:100%;pointer-events:none;overflow:hidden;white-space:nowrap}
+.hr div{position:absolute;top:0;height:44px;border-left:3px solid var(--acc);color:var(--acc);font-weight:800;font-size:18px;padding:2px 4px}
+h1{font-size:40px;margin:0 0 12px;line-height:1.05}
+.big{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.cell{background:#1c1c28;border-radius:12px;padding:12px 16px}
+.cell b{display:block;font-size:56px;line-height:1.05;font-variant-numeric:tabular-nums}
+.cell span{color:var(--dim);font-size:20px}
+table{border-collapse:collapse;width:100%;font-size:22px}
+td{padding:6px 8px;border-bottom:1px solid #2a2a38;vertical-align:top}
+td:first-child{color:var(--dim);width:42%}
+td:last-child{font-weight:700;overflow-wrap:anywhere}
+.btns{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0}
+button{font:inherit;font-weight:700;min-height:64px;padding:0 24px;border-radius:12px;border:0;background:var(--acc);color:#000}
+.note{color:var(--dim);font-size:18px}
+</style>
+</head>
+<body>
+<div id="page">
+  <div class="vr" id="vr"></div>
+  <div class="hr" id="hr"></div>
+  <h1>Tesla screen probe</h1>
+  <div class="big">
+    <div class="cell"><b id="vw">–</b><span>page width (inner)</span></div>
+    <div class="cell"><b id="vh">–</b><span>page height (inner)</span></div>
+    <div class="cell"><b id="ow">–</b><span>browser window width</span></div>
+    <div class="cell"><b id="oh">–</b><span>browser window height</span></div>
+  </div>
+  <table id="t"></table>
+  <div class="btns">
+    <button id="bloc" type="button">Test location</button>
+    <button id="bmic" type="button">Test microphone</button>
+  </div>
+  <table id="r"></table>
+  <p class="note">Take one photo in split view and one in expanded view. The yellow ruler on the left shows how far down the page you can see. Numbers update when the view changes.</p>
+</div>
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const vr = $('vr'), hr = $('hr');
+  vr.innerHTML = Array.from({length:30},(_,i)=>`<div style="top:${i*100}px">${i*100}</div>`).join('');
+  hr.innerHTML = Array.from({length:30},(_,i)=>`<div style="left:${i*100}px">${i*100}</div>`).join('');
+  const results = {};
+  const setRows = (el, rows) => {
+    el.textContent = '';
+    for (const [k,v] of rows) {
+      const tr = el.insertRow(); tr.insertCell().textContent = k; tr.insertCell().textContent = String(v);
+    }
+  };
+  const inFrame = (() => { try { return window.self !== window.top; } catch(e) { return true; } })();
+  const render = () => {
+    $('vw').textContent = innerWidth; $('vh').textContent = innerHeight;
+    $('ow').textContent = outerWidth; $('oh').textContent = outerHeight;
+    const vv = window.visualViewport;
+    setRows($('t'), [
+      ['Screen', `${screen.width} × ${screen.height}`],
+      ['Screen available', `${screen.availWidth} × ${screen.availHeight}`],
+      ['Visual viewport', vv ? `${Math.round(vv.width)} × ${Math.round(vv.height)}` : 'n/a'],
+      ['Device pixel ratio', devicePixelRatio],
+      ['Orientation', (screen.orientation && screen.orientation.type) || (innerHeight > innerWidth ? 'portrait' : 'landscape')],
+      ['Inside a frame', inFrame ? 'yes (sizes are the frame)' : 'no'],
+      ['Touch points', navigator.maxTouchPoints],
+      ['Dark mode preferred', matchMedia('(prefers-color-scheme: dark)').matches ? 'yes' : 'no'],
+      ['EventSource (SSE)', 'EventSource' in window ? 'yes' : 'no'],
+      ['Geolocation API', 'geolocation' in navigator ? 'yes' : 'no'],
+      ['Microphone API', (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) ? 'yes' : 'no'],
+      ['Speech synthesis', 'speechSynthesis' in window ? 'yes' : 'no'],
+      ['Speech recognition', ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window) ? 'yes' : 'no'],
+      ['Language / time zone', `${navigator.language} / ${Intl.DateTimeFormat().resolvedOptions().timeZone}`],
+      ['User agent', navigator.userAgent],
+      ['Measured at', new Date().toLocaleTimeString()]
+    ]);
+    setRows($('r'), Object.entries(results));
+  };
+  $('bloc').addEventListener('click', () => {
+    results['Location test'] = 'waiting…'; render();
+    if (!('geolocation' in navigator)) { results['Location test'] = 'no API'; render(); return; }
+    try {
+      navigator.geolocation.getCurrentPosition(
+        p => { results['Location test'] = `ok, ±${Math.round(p.coords.accuracy)} m`; render(); },
+        e => { results['Location test'] = `refused: ${e.message || e.code}`; render(); },
+        {timeout: 10000}
+      );
+    } catch (e) { results['Location test'] = `blocked: ${e.message}`; render(); }
+  });
+  $('bmic').addEventListener('click', async () => {
+    results['Microphone test'] = 'waiting…'; render();
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({audio:true});
+      s.getTracks().forEach(t => t.stop());
+      results['Microphone test'] = 'ok, mic granted';
+    } catch (e) { results['Microphone test'] = `refused: ${e.name || e.message}`; }
+    render();
+  });
+  addEventListener('resize', render);
+  if (window.visualViewport) visualViewport.addEventListener('resize', render);
+  render();
+}
+</script>
+</body>
+</html>

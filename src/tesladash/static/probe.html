@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Browser probe</title>
+<style>
+  body { margin: 0; background: #07090c; color: #eef2f6; font: 18px/1.35 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  header { padding: 16px 24px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; border-bottom: 1px solid #222a35; }
+  h1 { font-size: 26px; margin: 0 16px 0 0; }
+  button { font: inherit; font-size: 20px; padding: 14px 22px; border-radius: 12px; border: 1px solid #2d5b88; background: #0d2740; color: #fff; }
+  button:active { background: #16406a; }
+  #summary { color: #8a96a6; width: 100%; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { padding: 6px 24px; border-bottom: 1px solid #1a212b; vertical-align: top; text-align: left; }
+  th { color: #3ea6ff; font-size: 15px; text-transform: uppercase; letter-spacing: .08em; padding-top: 18px; }
+  td.k { color: #8a96a6; width: 30%; white-space: nowrap; }
+  td.v { word-break: break-word; font-family: ui-monospace, Menlo, monospace; font-size: 16px; }
+  .yes { color: #2fd27a; } .no { color: #ff5a5a; } .pend { color: #ffb020; }
+  #monitor { position: fixed; right: 16px; bottom: 16px; background: #0f3320; border: 1px solid #2a7a4a; padding: 10px 16px; border-radius: 10px; display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Tesla browser probe</h1>
+  <button id="b-tap">Tap tests (audio, fullscreen, wake lock, notifications)</button>
+  <button id="b-mic">Mic + camera</button>
+  <button id="b-send">Send results</button>
+  <button id="b-monitor">Start drive monitor</button>
+  <div id="summary">Running automatic tests…</div>
+</header>
+<table id="out"></table>
+<div id="monitor"></div>
+<script>
+(function () {
+  "use strict";
+  var R = {};            // results: group -> key -> value
+  var order = [];        // render order of groups
+  var startedAt = new Date().toISOString();
+
+  function put(group, key, val) {
+    if (!R[group]) { R[group] = {}; order.push(group); }
+    R[group][key] = val; render();
+  }
+  function cls(v) { return v === true ? "yes" : v === false ? "no" : v === "pending" ? "pend" : ""; }
+  function show(v) { return typeof v === "object" && v !== null ? JSON.stringify(v) : String(v); }
+  function render() {
+    var h = "";
+    order.forEach(function (g) {
+      h += '<tr><th colspan="2">' + g + "</th></tr>";
+      Object.keys(R[g]).forEach(function (k) {
+        var v = R[g][k];
+        h += '<tr><td class="k">' + k + '</td><td class="v ' + cls(v) + '">' + show(v).replace(/</g, "&lt;") + "</td></tr>";
+      });
+    });
+    document.getElementById("out").innerHTML = h;
+  }
+  function timeout(p, ms) {
+    return Promise.race([p, new Promise(function (_, rej) { setTimeout(function () { rej(new Error("timeout " + ms + "ms")); }, ms); })]);
+  }
+  function run(group, key, fn, ms) {
+    put(group, key, "pending");
+    return timeout(Promise.resolve().then(fn), ms || 8000)
+      .then(function (v) { put(group, key, v); })
+      .catch(function (e) { put(group, key, "error: " + (e && e.message || e)); });
+  }
+  function has(path) {
+    try { return path.split(".").reduce(function (o, k) { return o[k]; }, window) !== undefined; } catch (e) { return false; }
+  }
+  function mq(q) { return window.matchMedia ? window.matchMedia(q).matches : "n/a"; }
+
+  // ------------------------------------------------------------ environment
+  function env() {
+    var n = navigator, s = screen;
+    put("Environment", "userAgent", n.userAgent);
+    put("Environment", "userAgentData", n.userAgentData ? { brands: n.userAgentData.brands, mobile: n.userAgentData.mobile, platform: n.userAgentData.platform } : false);
+    put("Environment", "platform", n.platform);
+    put("Environment", "languages", n.languages);
+    put("Environment", "Intl timeZone", Intl.DateTimeFormat().resolvedOptions().timeZone);
+    put("Environment", "local time", new Date().toString());
+    put("Environment", "Intl America/Chicago", (function () { try { return new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", timeStyle: "short" }).format(new Date()); } catch (e) { return false; } })());
+    put("Display", "screen", s.width + "x" + s.height + " (avail " + s.availWidth + "x" + s.availHeight + ")");
+    put("Display", "viewport (inner)", innerWidth + "x" + innerHeight);
+    put("Display", "visualViewport", window.visualViewport ? Math.round(visualViewport.width) + "x" + Math.round(visualViewport.height) + " @" + visualViewport.scale : false);
+    put("Display", "devicePixelRatio", window.devicePixelRatio);
+    put("Display", "colorDepth", s.colorDepth);
+    put("Display", "orientation", s.orientation ? s.orientation.type : "n/a");
+    put("Display", "prefers-color-scheme dark", mq("(prefers-color-scheme: dark)"));
+    put("Display", "prefers-reduced-motion", mq("(prefers-reduced-motion: reduce)"));
+    put("Display", "pointer coarse / fine", mq("(pointer: coarse)") + " / " + mq("(pointer: fine)"));
+    put("Display", "hover", mq("(hover: hover)"));
+    put("Display", "display-mode standalone", mq("(display-mode: standalone)"));
+    put("Display", "maxTouchPoints", n.maxTouchPoints);
+    put("Device", "hardwareConcurrency", n.hardwareConcurrency);
+    put("Device", "deviceMemory (GB)", n.deviceMemory || "n/a");
+    put("Device", "connection", n.connection ? { type: n.connection.type, effectiveType: n.connection.effectiveType, downlink: n.connection.downlink, rtt: n.connection.rtt, saveData: n.connection.saveData } : false);
+    put("Device", "onLine", n.onLine);
+    put("Device", "cookieEnabled", n.cookieEnabled);
+    put("Device", "visibilityState", document.visibilityState);
+    put("Device", "referrer", document.referrer || "(none)");
+  }
+
+  // --------------------------------------------------------------- language
+  function lang() {
+    function syntax(src) { try { new Function(src); return true; } catch (e) { return false; } }
+    put("JavaScript", "optional chaining / nullish", syntax("var a={}; return a?.b ?? 1;"));
+    put("JavaScript", "private class fields", syntax("class A { #x = 1; get(){return this.#x;} }"));
+    put("JavaScript", "top-level-ish async/await", syntax("return (async()=>{await 1})()"));
+    put("JavaScript", "BigInt", typeof BigInt === "function");
+    put("JavaScript", "structuredClone", typeof structuredClone === "function");
+    put("JavaScript", "Array.prototype.at", typeof [].at === "function");
+    put("JavaScript", "Web Workers", typeof Worker === "function");
+    put("JavaScript", "SharedWorker", typeof SharedWorker === "function");
+    put("JavaScript", "OffscreenCanvas", typeof OffscreenCanvas === "function");
+    put("JavaScript", "BroadcastChannel", typeof BroadcastChannel === "function");
+    run("JavaScript", "ES modules", function () {
+      return new Promise(function (res) {
+        window.__esmOk = function () { res(true); };
+        var s = document.createElement("script"); s.type = "module";
+        s.textContent = "window.__esmOk();"; document.head.appendChild(s);
+        setTimeout(function () { res(false); }, 2000);
+      });
+    });
+    run("JavaScript", "WebAssembly", function () {
+      if (typeof WebAssembly !== "object") return false;
+      var bytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
+      return WebAssembly.instantiate(bytes).then(function () { return true; });
+    });
+    var css = ["display: grid", "container-type: inline-size", "selector(:has(a))", "backdrop-filter: blur(2px)", "aspect-ratio: 1", "height: 100dvh", "color: oklch(70% 0.1 200)", "position: sticky"];
+    css.forEach(function (c) {
+      var ok = window.CSS && CSS.supports ? (c.indexOf("selector(") === 0 ? CSS.supports(c) : CSS.supports(c.split(":")[0].trim(), c.split(":").slice(1).join(":").trim())) : "n/a";
+      put("CSS", c, ok);
+    });
+  }
+
+  // ---------------------------------------------------------------- storage
+  function storage() {
+    try {
+      var k = "probe.first_seen", c = "probe.runs";
+      if (!localStorage.getItem(k)) localStorage.setItem(k, startedAt);
+      localStorage.setItem(c, String(1 + Number(localStorage.getItem(c) || 0)));
+      put("Storage", "localStorage", true);
+      put("Storage", "localStorage first_seen (persists across drives?)", localStorage.getItem(k));
+      put("Storage", "probe runs on this browser", Number(localStorage.getItem(c)));
+    } catch (e) { put("Storage", "localStorage", "error: " + e.message); }
+    try { sessionStorage.setItem("x", "1"); put("Storage", "sessionStorage", true); } catch (e) { put("Storage", "sessionStorage", false); }
+    document.cookie = "probe_cookie=" + Date.now() + "; max-age=31536000; path=/; SameSite=Lax; Secure";
+    put("Storage", "cookie written", document.cookie.indexOf("probe_cookie=") >= 0);
+    run("Storage", "IndexedDB", function () {
+      return new Promise(function (res) {
+        if (!window.indexedDB) return res(false);
+        var r = indexedDB.open("probe", 1);
+        r.onsuccess = function () { r.result.close(); res(true); };
+        r.onerror = function () { res("error: " + (r.error && r.error.name)); };
+      });
+    });
+    run("Storage", "Cache API", function () { return window.caches ? caches.open("probe").then(function () { return true; }) : false; });
+    run("Storage", "storage.estimate", function () {
+      return navigator.storage && navigator.storage.estimate ? navigator.storage.estimate().then(function (e) {
+        return { usageMB: +(e.usage / 1e6).toFixed(2), quotaMB: Math.round(e.quota / 1e6) };
+      }) : false;
+    });
+    run("Storage", "storage.persisted", function () { return navigator.storage && navigator.storage.persisted ? navigator.storage.persisted() : false; });
+    run("Storage", "service worker registers", function () {
+      if (!("serviceWorker" in navigator)) return false;
+      return navigator.serviceWorker.register("/sw.js").then(function (r) { return "scope " + r.scope; });
+    });
+  }
+
+  // ---------------------------------------------------------------- network
+  function network() {
+    run("Network", "same-origin fetch /api/probe/echo (headers seen by origin)", function () {
+      return fetch("/api/probe/echo", { cache: "no-store" }).then(function (r) { return r.json(); });
+    });
+    run("Network", "RTT to origin, 5x /healthz (ms)", function () {
+      var times = [], i = 0;
+      function one() {
+        var t = performance.now();
+        return fetch("/healthz?" + Math.random(), { cache: "no-store" }).then(function () {
+          times.push(Math.round(performance.now() - t));
+          return ++i < 5 ? one() : { samples: times, median: times.slice().sort(function (a, b) { return a - b; })[2] };
+        });
+      }
+      return one();
+    }, 20000);
+    run("Network", "download 147 KB (leaflet.js) kbit/s", function () {
+      var t = performance.now();
+      return fetch("/static/vendor/leaflet.js?" + Math.random(), { cache: "no-store" }).then(function (r) { return r.arrayBuffer(); })
+        .then(function (b) { var s = (performance.now() - t) / 1000; return { bytes: b.byteLength, seconds: +s.toFixed(2), kbps: Math.round(b.byteLength * 8 / 1000 / s) }; });
+    }, 30000);
+    run("Network", "CORS fetch api.weather.gov", function () {
+      return fetch("https://api.weather.gov/", { cache: "no-store" }).then(function (r) { return "HTTP " + r.status; });
+    });
+    run("Network", "image from tilecache.rainviewer.com (radar)", function () {
+      return fetch("https://api.rainviewer.com/public/weather-maps.json").then(function (r) { return r.json(); }).then(function (d) {
+        var f = d.radar.past[d.radar.past.length - 1];
+        return new Promise(function (res) {
+          var i = new Image(); i.onload = function () { res(true); }; i.onerror = function () { res(false); };
+          i.src = d.host + f.path + "/256/7/29/53/2/1_1.png";
+        });
+      });
+    });
+    run("Network", "CORS fetch api.rainviewer.com", function () {
+      return fetch("https://api.rainviewer.com/public/weather-maps.json", { cache: "no-store" }).then(function (r) { return "HTTP " + r.status; });
+    });
+    run("Network", "image from server.arcgisonline.com (basemap)", function () {
+      return new Promise(function (res) {
+        var i = new Image(); i.onload = function () { res(true); }; i.onerror = function () { res(false); };
+        i.src = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/7/53/29?" + Math.random();
+      });
+    });
+    run("Network", "EventSource first event (ms)", function () {
+      if (!window.EventSource) return false;
+      return new Promise(function (res) {
+        var t = performance.now(), es = new EventSource("/api/stream");
+        es.addEventListener("snapshot", function () { es.close(); res(Math.round(performance.now() - t)); });
+        es.onerror = function () { es.close(); res("error event, readyState " + es.readyState); };
+      });
+    }, 15000);
+    run("Network", "EventSource keepalive ping received (waits ~16 s)", function () {
+      if (!window.EventSource) return false;
+      return new Promise(function (res) {
+        var t = performance.now(), es = new EventSource("/api/stream");
+        es.addEventListener("ping", function () { es.close(); res("after " + Math.round((performance.now() - t) / 1000) + " s"); });
+      });
+    }, 25000);
+    run("Network", "WebSocket echo round trip (ms)", function () {
+      if (!window.WebSocket) return false;
+      return new Promise(function (res) {
+        var ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/probe/ws"), t;
+        ws.onopen = function () { t = performance.now(); ws.send("ping"); };
+        ws.onmessage = function () { res(Math.round(performance.now() - t)); ws.close(); };
+        ws.onerror = function () { res("error"); };
+      });
+    }, 10000);
+    put("Network", "WebRTC RTCPeerConnection", typeof RTCPeerConnection === "function");
+    put("Network", "WebTransport", typeof WebTransport === "function");
+  }
+
+  // --------------------------------------------------------------- graphics
+  function graphics() {
+    put("Graphics", "canvas 2d", !!document.createElement("canvas").getContext("2d"));
+    function gl(kind) {
+      try {
+        var c = document.createElement("canvas").getContext(kind);
+        if (!c) return false;
+        var d = c.getExtension("WEBGL_debug_renderer_info");
+        return d ? c.getParameter(d.UNMASKED_VENDOR_WEBGL) + " / " + c.getParameter(d.UNMASKED_RENDERER_WEBGL) : true;
+      } catch (e) { return "error: " + e.message; }
+    }
+    put("Graphics", "WebGL", gl("webgl"));
+    put("Graphics", "WebGL2", gl("webgl2"));
+    run("Graphics", "WebGPU adapter", function () {
+      return navigator.gpu ? navigator.gpu.requestAdapter().then(function (a) { return !!a; }) : false;
+    });
+    run("Graphics", "requestAnimationFrame fps (2 s)", function () {
+      return new Promise(function (res) {
+        var n = 0, t0 = performance.now();
+        (function f() { n++; if (performance.now() - t0 < 2000) requestAnimationFrame(f); else res(Math.round(n / 2)); })();
+      });
+    });
+  }
+
+  // ------------------------------------------------------------------ media
+  function media() {
+    var v = document.createElement("video");
+    var codecs = { "H.264": 'video/mp4; codecs="avc1.42E01E"', "HEVC": 'video/mp4; codecs="hvc1.1.6.L93.B0"', "VP9": 'video/webm; codecs="vp9"', "AV1": 'video/mp4; codecs="av01.0.05M.08"', "HLS native": "application/vnd.apple.mpegurl" };
+    Object.keys(codecs).forEach(function (k) { put("Media", "canPlayType " + k, v.canPlayType(codecs[k]) || false); });
+    put("Media", "MediaSource (MSE)", typeof MediaSource === "function");
+    put("Media", "MediaSession", "mediaSession" in navigator);
+    put("Media", "AudioContext", typeof (window.AudioContext || window.webkitAudioContext) === "function");
+    try { var ac = new (window.AudioContext || window.webkitAudioContext)(); put("Media", "AudioContext state without tap", ac.state); ac.close(); } catch (e) { put("Media", "AudioContext state without tap", "error"); }
+    put("Media", "speechSynthesis", "speechSynthesis" in window);
+    run("Media", "speechSynthesis voices", function () {
+      if (!("speechSynthesis" in window)) return false;
+      return new Promise(function (res) {
+        var g = function () { var vs = speechSynthesis.getVoices(); if (vs.length) res(vs.length + " e.g. " + vs.slice(0, 3).map(function (x) { return x.name; }).join(", ")); };
+        g(); speechSynthesis.onvoiceschanged = g; setTimeout(function () { res(0); }, 3000);
+      });
+    });
+    put("Media", "SpeechRecognition", !!(window.SpeechRecognition || window.webkitSpeechRecognition));
+    put("Media", "getUserMedia present", !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia));
+    run("Media", "enumerateDevices (pre-permission)", function () {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return false;
+      return navigator.mediaDevices.enumerateDevices().then(function (d) {
+        return d.reduce(function (a, x) { a[x.kind] = (a[x.kind] || 0) + 1; return a; }, {});
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------- devices
+  function devices() {
+    var apis = {
+      "Geolocation": "navigator.geolocation", "Notification": "Notification", "Push (PushManager)": "PushManager",
+      "Vibration": "navigator.vibrate", "Wake Lock": "navigator.wakeLock", "Fullscreen API": "document.documentElement.requestFullscreen",
+      "Screen Orientation lock": "screen.orientation.lock", "Gamepad": "navigator.getGamepads", "Web Bluetooth": "navigator.bluetooth",
+      "WebUSB": "navigator.usb", "Web Serial": "navigator.serial", "WebHID": "navigator.hid", "Web NFC": "NDEFReader",
+      "Battery": "navigator.getBattery", "DeviceOrientationEvent": "DeviceOrientationEvent", "DeviceMotionEvent": "DeviceMotionEvent",
+      "Clipboard": "navigator.clipboard", "Web Share": "navigator.share", "PaymentRequest": "PaymentRequest",
+      "Credential Management": "navigator.credentials", "WebAuthn": "PublicKeyCredential", "Pointer Events": "PointerEvent", "Touch Events": "TouchEvent",
+      "Idle Detection": "IdleDetector", "Keyboard API": "navigator.keyboard", "Window Management": "getScreenDetails"
+    };
+    Object.keys(apis).forEach(function (k) { put("Device APIs", k, has(apis[k])); });
+    run("Device APIs", "Notification.permission", function () { return window.Notification ? Notification.permission : false; });
+    run("Device APIs", "geolocation fix", function () {
+      if (!navigator.geolocation) return false;
+      return new Promise(function (res) {
+        navigator.geolocation.getCurrentPosition(function (p) {
+          res({ lat: +p.coords.latitude.toFixed(3), lon: +p.coords.longitude.toFixed(3), accuracy_m: Math.round(p.coords.accuracy), speed: p.coords.speed, heading: p.coords.heading });
+        }, function (e) { res("denied/failed: code " + e.code + " " + e.message); }, { timeout: 15000, maximumAge: 0, enableHighAccuracy: true });
+      });
+    }, 20000);
+    run("Device APIs", "battery", function () {
+      return navigator.getBattery ? navigator.getBattery().then(function (b) { return { level: b.level, charging: b.charging }; }) : false;
+    });
+    run("Device APIs", "window.open popup allowed (no tap)", function () {
+      var w = window.open("about:blank", "_blank");
+      if (w) { w.close(); return true; } return false;
+    });
+  }
+
+  // ------------------------------------------------------------- tap tests
+  document.getElementById("b-tap").onclick = function () {
+    run("Tap tests", "AudioContext resumes after tap + 0.3 s tone", function () {
+      var ac = new (window.AudioContext || window.webkitAudioContext)();
+      return ac.resume().then(function () {
+        var o = ac.createOscillator(), g = ac.createGain(); g.gain.value = 0.05;
+        o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.3);
+        return ac.state;
+      });
+    });
+    run("Tap tests", "speechSynthesis speaks", function () {
+      if (!("speechSynthesis" in window)) return false;
+      return new Promise(function (res) {
+        var u = new SpeechSynthesisUtterance("Dashboard probe.");
+        u.onend = function () { res(true); }; u.onerror = function (e) { res("error: " + e.error); };
+        speechSynthesis.speak(u);
+      });
+    }, 8000);
+    run("Tap tests", "fullscreen", function () {
+      var el = document.documentElement, f = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (!f) return false;
+      return Promise.resolve(f.call(el)).then(function () {
+        var ok = !!(document.fullscreenElement || document.webkitFullscreenElement);
+        setTimeout(function () { (document.exitFullscreen || document.webkitExitFullscreen).call(document); }, 1500);
+        return ok;
+      });
+    });
+    run("Tap tests", "screen wake lock", function () {
+      return navigator.wakeLock ? navigator.wakeLock.request("screen").then(function (l) { var t = l.type; l.release(); return t; }) : false;
+    });
+    run("Tap tests", "Notification.requestPermission", function () {
+      return window.Notification ? Notification.requestPermission() : false;
+    }, 30000);
+    run("Tap tests", "vibrate", function () { return navigator.vibrate ? navigator.vibrate(50) : false; });
+  };
+
+  document.getElementById("b-mic").onclick = function () {
+    run("Tap tests", "getUserMedia audio", function () {
+      return navigator.mediaDevices.getUserMedia({ audio: true }).then(function (s) {
+        var t = s.getAudioTracks()[0], label = t ? t.label : "(no track)"; s.getTracks().forEach(function (x) { x.stop(); }); return "granted: " + label;
+      }).catch(function (e) { return "denied: " + e.name; });
+    }, 30000);
+    run("Tap tests", "getUserMedia video", function () {
+      return navigator.mediaDevices.getUserMedia({ video: true }).then(function (s) {
+        var t = s.getVideoTracks()[0], label = t ? t.label : "(no track)"; s.getTracks().forEach(function (x) { x.stop(); }); return "granted: " + label;
+      }).catch(function (e) { return "denied: " + e.name; });
+    }, 30000);
+    run("Tap tests", "enumerateDevices (post-permission)", function () {
+      return navigator.mediaDevices.enumerateDevices().then(function (d) { return d.map(function (x) { return x.kind + ":" + (x.label || "?"); }); });
+    });
+    run("Tap tests", "SpeechRecognition start", function () {
+      var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) return false;
+      return new Promise(function (res) {
+        var r = new SR(); r.onstart = function () { r.abort(); res("started"); }; r.onerror = function (e) { res("error: " + e.error); };
+        try { r.start(); } catch (e) { res("throw: " + e.message); }
+      });
+    }, 10000);
+  };
+
+  // ------------------------------------------------------------------ send
+  function send(label) {
+    var body = JSON.stringify({ label: label, started_at: startedAt, sent_at: new Date().toISOString(), href: location.href, results: R });
+    return fetch("/api/probe", { method: "POST", headers: { "Content-Type": "application/json" }, body: body })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { document.getElementById("summary").textContent = "Results sent (" + label + "), server holds " + j.count + " run(s). Read them at /api/probe/results."; })
+      .catch(function (e) { document.getElementById("summary").textContent = "Send failed: " + e.message; });
+  }
+  document.getElementById("b-send").onclick = function () { send("manual"); };
+
+  // -------------------------------------------------------- drive monitor
+  // Leave this page open while parked, then driving. One beacon a minute shows
+  // whether the browser keeps running, stays visible and keeps its network.
+  var monitorTimer = null, seq = 0, sessionId = Math.random().toString(36).slice(2, 10);
+  function beat() {
+    var b = { session: sessionId, seq: ++seq, client_time: new Date().toISOString(), visibility: document.visibilityState,
+      online: navigator.onLine, connection: navigator.connection ? navigator.connection.effectiveType : null };
+    var post = function (pos) {
+      if (pos) { b.lat = +pos.coords.latitude.toFixed(3); b.lon = +pos.coords.longitude.toFixed(3); b.speed = pos.coords.speed; }
+      fetch("/api/probe/heartbeat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b), keepalive: true })
+        .then(function () { mon("beat " + seq + " sent " + new Date().toLocaleTimeString()); })
+        .catch(function (e) { mon("beat " + seq + " FAILED " + e.message); });
+    };
+    if (navigator.geolocation) navigator.geolocation.getCurrentPosition(post, function () { post(null); }, { timeout: 8000, maximumAge: 30000 });
+    else post(null);
+  }
+  function mon(t) { var m = document.getElementById("monitor"); m.style.display = "block"; m.textContent = "Drive monitor: " + t; }
+  function startMonitor() {
+    if (monitorTimer) return;
+    beat(); monitorTimer = setInterval(beat, 60000);
+    document.addEventListener("visibilitychange", beat);
+    document.getElementById("b-monitor").textContent = "Drive monitor running";
+  }
+  document.getElementById("b-monitor").onclick = startMonitor;
+  if (/[?&]monitor=1/.test(location.search)) startMonitor();
+
+  // ------------------------------------------------------------------- go
+  env(); lang(); storage(); graphics(); media(); devices(); network();
+  // Auto-send once the slowest automatic test (keepalive ping) has had time.
+  setTimeout(function () { send("auto"); }, 26000);
+})();
+</script>
+</body>
+</html>

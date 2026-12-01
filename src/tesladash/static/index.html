@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Dash</title>
+<link rel="stylesheet" href="/static/dash.css">
+</head>
+<body>
+<main class="grid">
+  <section class="tile cal" id="cal">
+    <header><h2>Today</h2><span class="clock" id="clock">--:--</span></header>
+    <div class="next" id="next"></div>
+    <ol class="events" id="events"></ol>
+  </section>
+
+  <section class="tile wx" id="wx">
+    <header><h2 id="wx-place">Weather</h2><span class="sub" id="wx-obs"></span></header>
+    <div class="now">
+      <div class="temp" id="wx-temp">--°</div>
+      <div class="cond" id="wx-cond"></div>
+      <div class="meta" id="wx-meta"></div>
+    </div>
+    <div class="alerts" id="wx-alerts"></div>
+    <ol class="hourly" id="wx-hourly"></ol>
+  </section>
+
+  <section class="tile radar" id="radar">
+    <header><h2>Radar</h2><span class="sub" id="radar-time"></span></header>
+    <div id="map"></div>
+  </section>
+</main>
+<footer class="status" id="status"><span id="conn" class="dot"></span><span id="stamp">connecting…</span></footer>
+<script src="/static/dash.js" defer></script>
+</body>
+</html>

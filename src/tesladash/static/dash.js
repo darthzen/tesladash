@@ -1,0 +1,208 @@
+/* tesladash front end. No framework; one file. */
+(function () {
+  "use strict";
+  var TZ = "America/Chicago";
+  var CACHE_KEY = "tesladash.snapshot.v1";
+  var WATCHDOG_MS = 45000;          // server pings every 15 s
+  var STALE_MS = 20 * 60 * 1000;    // weather older than this is flagged
+  var snap = null, lastMsg = 0, es = null, pollTimer = null;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var fmtTime = new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" });
+  var fmtHour = new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric" });
+  var fmtDay = new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "long", month: "short", day: "numeric" });
+  var fmtDate = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function ago(iso) {
+    if (!iso) return "never";
+    var s = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
+    if (s < 60) return s + "s ago";
+    if (s < 3600) return Math.round(s / 60) + "m ago";
+    return Math.round(s / 3600) + "h ago";
+  }
+  function dur(ms) {
+    var m = Math.max(0, Math.round(ms / 60000));
+    if (m < 60) return m + " min";
+    var h = Math.floor(m / 60), r = m % 60;
+    return h + "h " + (r < 10 ? "0" : "") + r + "m";
+  }
+
+  // ---------------------------------------------------------------- calendar
+  function renderCalendar() {
+    var cal = snap && snap.calendar;
+    var list = $("events"), next = $("next");
+    if (!cal) { list.innerHTML = '<li class="allday">No calendar data yet</li>'; return; }
+    var now = Date.now(), today = fmtDate.format(new Date()), html = "", lastDay = today, nextEv = null;
+    cal.events.forEach(function (e) {
+      var st = new Date(e.start), en = new Date(e.end), day = fmtDate.format(st);
+      if (e.all_day) {
+        if (day === today) html += '<li class="allday"><span class="t">All day</span><span>' + esc(e.title) + "</span></li>";
+        return;
+      }
+      if (day !== lastDay) { html += '<li class="daybreak">' + esc(fmtDay.format(st)) + "</li>"; lastDay = day; }
+      var cls = en.getTime() <= now ? "past" : "";
+      if (!nextEv && en.getTime() > now) { nextEv = e; cls = "next-row"; }
+      html += '<li class="' + cls + '"><span class="t">' + esc(fmtTime.format(st)) + '</span><span><span class="ttl">' +
+        esc(e.title) + "</span>" + (e.location ? '<br><span class="loc">' + esc(e.location) + "</span>" : "") + "</span></li>";
+    });
+    list.innerHTML = html;
+
+    if (!nextEv) { next.innerHTML = ""; next.className = "next"; return; }
+    var s = new Date(nextEv.start).getTime(), en2 = new Date(nextEv.end).getTime(), inProgress = s <= now;
+    next.className = "next" + (inProgress ? " now" : "");
+    next.innerHTML = '<div class="label">' + (inProgress ? "Now" : "Next") + '</div><div class="title">' + esc(nextEv.title) +
+      '</div><div class="when">' + esc(fmtTime.format(new Date(s))) + " – " + esc(fmtTime.format(new Date(en2))) +
+      (nextEv.location ? " · " + esc(nextEv.location) : "") + '</div><div class="countdown">' +
+      (inProgress ? dur(en2 - now) + " left" : "in " + dur(s - now)) + "</div>";
+  }
+
+  // ----------------------------------------------------------------- weather
+  function renderWeather() {
+    var w = snap && snap.weather;
+    if (!w) return;
+    var c = w.current || {};
+    $("wx-place").textContent = w.place || "Weather";
+    $("wx-temp").textContent = (c.temp_f == null ? "--" : c.temp_f) + "°";
+    $("wx-cond").textContent = c.text || "";
+    var meta = [];
+    if (c.wind) meta.push("Wind " + c.wind);
+    if (c.humidity != null) meta.push("Humidity " + c.humidity + "%");
+    $("wx-meta").textContent = meta.join(" · ");
+    $("wx-obs").textContent = c.observed_at ? (c.station || "") + " " + ago(c.observed_at) : "";
+    $("wx-alerts").innerHTML = (w.alerts || []).map(function (a) {
+      return '<div class="' + esc(a.severity) + '">⚠ ' + esc(a.event) + (a.ends ? " until " + esc(fmtTime.format(new Date(a.ends))) : "") + "</div>";
+    }).join("");
+    $("wx-hourly").innerHTML = (w.hourly || []).map(function (h) {
+      var icon = h.icon ? h.icon.replace(/size=\w+/, "size=small") : "";
+      return '<li><div class="h">' + esc(fmtHour.format(new Date(h.time))) + "</div>" +
+        (icon ? '<img alt="" loading="lazy" src="' + esc(icon) + '">' : "") +
+        '<div class="tf">' + esc(h.temp_f) + '°</div><div class="pop">' + (h.pop ? esc(h.pop) + "%" : "") + "</div></li>";
+    }).join("");
+  }
+
+  // ------------------------------------------------------------------ status
+  function renderStatus() {
+    var dot = $("conn"), live = es && es.readyState === 1 && Date.now() - lastMsg < WATCHDOG_MS;
+    dot.className = "dot" + (live ? " live" : (lastMsg ? " down" : ""));
+    var wUp = snap && snap.updated && snap.updated.weather;
+    var stale = !wUp || Date.now() - new Date(wUp).getTime() > STALE_MS;
+    document.body.classList.toggle("stale", !live || stale);
+    var err = snap && snap.errors && snap.errors.weather ? " · weather error: " + snap.errors.weather.message : "";
+    $("stamp").textContent = (live ? "Live" : "Offline — showing last known data") +
+      " · weather updated " + ago(wUp) + err;
+  }
+
+  function apply(s, fromCache) {
+    snap = s;
+    if (!fromCache) { try { localStorage.setItem(CACHE_KEY, JSON.stringify(s)); } catch (e) { /* quota */ } }
+    renderCalendar(); renderWeather(); renderStatus();
+  }
+
+  // --------------------------------------------------------------- transport
+  function connect() {
+    if (!window.EventSource) { startPolling(); return; }
+    if (es) es.close();
+    es = new EventSource("/api/stream");
+    es.addEventListener("snapshot", function (ev) { lastMsg = Date.now(); apply(JSON.parse(ev.data)); });
+    es.addEventListener("ping", function () { lastMsg = Date.now(); renderStatus(); });
+    es.onopen = function () { lastMsg = Date.now(); renderStatus(); };
+    es.onerror = function () { renderStatus(); };   // EventSource retries on its own
+  }
+  function startPolling() {
+    if (pollTimer) return;
+    var tick = function () {
+      fetch("/api/snapshot", { cache: "no-store" }).then(function (r) { return r.json(); })
+        .then(function (s) { lastMsg = Date.now(); apply(s); }).catch(renderStatus);
+    };
+    tick(); pollTimer = setInterval(tick, 60000);
+  }
+  // A half-open connection (LTE handover) never fires onerror; the watchdog catches it.
+  setInterval(function () {
+    if (es && Date.now() - lastMsg > WATCHDOG_MS) connect();
+    renderStatus();
+  }, 15000);
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && Date.now() - lastMsg > WATCHDOG_MS) connect();
+  });
+  window.addEventListener("online", connect);
+
+  // ------------------------------------------------------------------- radar
+  function loadCss(href) { var l = document.createElement("link"); l.rel = "stylesheet"; l.href = href; document.head.appendChild(l); }
+  function loadScript(src, cb) { var s = document.createElement("script"); s.src = src; s.onload = cb; document.head.appendChild(s); }
+
+  function startRadar(lat, lon) {
+    loadCss("/static/vendor/leaflet.css");
+    loadScript("/static/vendor/leaflet.js", function () {
+      var L = window.L;
+      var map = L.map("map", { zoomControl: false, attributionControl: true, center: [lat, lon], zoom: 7,
+        minZoom: 4, maxZoom: 10, fadeAnimation: false });
+      // Esri dark-gray canvas: keyless (CARTO basemaps now require a key).
+      var ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/";
+      L.tileLayer(ESRI + "World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+        maxZoom: 10, attribution: 'Esri, HERE, Garmin, &copy; OpenStreetMap · <a href="https://www.rainviewer.com/">RainViewer</a>'
+      }).addTo(map);
+      // Place labels above the radar so towns stay readable through precipitation.
+      map.createPane("labels"); map.getPane("labels").style.zIndex = 450; map.getPane("labels").style.pointerEvents = "none";
+      L.tileLayer(ESRI + "World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", { maxZoom: 10, pane: "labels" }).addTo(map);
+      L.circleMarker([lat, lon], { radius: 6, color: "#3ea6ff", weight: 2, fillOpacity: 0.6 }).addTo(map);
+      window.__tesladashMap = map;
+
+      var layers = [], frames = [], idx = 0, timer = null;
+      function refresh() {
+        fetch("https://api.rainviewer.com/public/weather-maps.json", { cache: "no-store" })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            layers.forEach(function (l) { map.removeLayer(l); });
+            frames = (d.radar && d.radar.past || []).slice(-8);
+            layers = frames.map(function (f) {
+              // RainViewer's free tier serves radar up to zoom 7; Leaflet upscales beyond.
+              return L.tileLayer(d.host + f.path + "/256/{z}/{x}/{y}/2/1_1.png",
+                { opacity: 0, maxNativeZoom: 7, maxZoom: 10, zIndex: 10 }).addTo(map);
+            });
+            idx = 0;
+            if (timer) clearInterval(timer);
+            timer = setInterval(step, 700);
+          }).catch(function () { $("radar-time").textContent = "radar unavailable"; });
+      }
+      function step() {
+        if (!layers.length) return;
+        layers[idx].setOpacity(0);
+        idx = (idx + 1) % layers.length;
+        layers[idx].setOpacity(0.75);
+        $("radar-time").textContent = fmtTime.format(new Date(frames[idx].time * 1000)) +
+          (idx === layers.length - 1 ? " (latest)" : "");
+      }
+      refresh();
+      setInterval(refresh, 10 * 60 * 1000);
+
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(function (p) {
+          map.setView([p.coords.latitude, p.coords.longitude], map.getZoom());
+        }, function () { /* denied or unavailable: stay on the default */ }, { timeout: 10000, maximumAge: 300000 });
+      }
+    });
+  }
+
+  // -------------------------------------------------------------------- boot
+  function clock() { $("clock").textContent = fmtTime.format(new Date()); }
+  clock(); setInterval(clock, 1000);
+  setInterval(renderCalendar, 30000);
+
+  try { var cached = localStorage.getItem(CACHE_KEY); if (cached) apply(JSON.parse(cached), true); } catch (e) { /* none */ }
+  connect();
+
+  fetch("/api/config").then(function (r) { return r.json(); }).then(function (c) {
+    TZ = c.timezone || TZ;
+    var go = function () { startRadar(c.lat, c.lon); };
+    if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 2000 }); else setTimeout(go, 500);
+  }).catch(function () { setTimeout(function () { startRadar(30.47, -97.62); }, 500); });
+
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(function () { /* unsupported in this browser */ });
+  }
+})();

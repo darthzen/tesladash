@@ -1,0 +1,93 @@
+:root {
+  --bg: #07090c;
+  --tile: #11151b;
+  --line: #222a35;
+  --fg: #f2f5f8;
+  --dim: #8a96a6;
+  --accent: #3ea6ff;
+  --warn: #ffb020;
+  --bad: #ff5a5a;
+  --ok: #2fd27a;
+  --gap: 1.2vh;
+  /* vmin: the same scale in landscape and in the Model X's portrait screen. */
+  font-size: clamp(13px, 1.6vmin, 30px);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+  font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  overflow: hidden; -webkit-font-smoothing: antialiased; }
+h2 { margin: 0; font-size: 1.5rem; font-weight: 600; letter-spacing: .02em; }
+
+.grid { height: calc(100vh - 2.4rem); padding: var(--gap); display: grid; gap: var(--gap);
+  grid-template-columns: 38fr 62fr; grid-template-rows: 44fr 56fr;
+  grid-template-areas: "cal wx" "cal radar"; }
+.tile { background: var(--tile); border: 1px solid var(--line); border-radius: 1.2rem;
+  padding: 1.2rem 1.4rem; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.tile > header { display: flex; justify-content: space-between; align-items: baseline;
+  margin-bottom: .8rem; }
+.sub { color: var(--dim); font-size: 1rem; }
+.cal { grid-area: cal; } .wx { grid-area: wx; } .radar { grid-area: radar; padding: 1rem; }
+
+/* calendar */
+.clock { font-size: 2.6rem; font-weight: 300; font-variant-numeric: tabular-nums; }
+.next { background: #0d2740; border: 1px solid #1f4d7a; border-radius: .9rem; padding: 1rem 1.2rem;
+  margin-bottom: 1rem; }
+.next:empty { display: none; }
+.next .label { color: var(--accent); font-size: .95rem; text-transform: uppercase; letter-spacing: .08em; }
+.next .title { font-size: 1.9rem; font-weight: 600; margin: .2rem 0; }
+.next .when { font-size: 1.3rem; color: var(--dim); }
+.next .countdown { font-size: 2.6rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--fg); }
+.next.now { background: #0f3320; border-color: #2a7a4a; }
+.next.now .label { color: var(--ok); }
+.events { list-style: none; margin: 0; padding: 0; overflow: hidden; flex: 1; }
+.events li { display: grid; grid-template-columns: 6.5rem 1fr; gap: .8rem; padding: .55rem 0;
+  border-bottom: 1px solid var(--line); font-size: 1.25rem; }
+.events li .t { color: var(--dim); font-variant-numeric: tabular-nums; }
+.events li .loc { color: var(--dim); font-size: 1rem; }
+.events li.past { opacity: .38; }
+.events li.next-row .ttl { color: var(--accent); font-weight: 600; }
+.events li.allday { color: var(--dim); font-size: 1rem; }
+.events li.daybreak { color: var(--accent); border-bottom: none; padding-top: 1rem;
+  font-size: .95rem; text-transform: uppercase; letter-spacing: .08em; display: block; }
+
+/* weather */
+.now { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto;
+  column-gap: 1.6rem; align-items: end; }
+.temp { font-size: 6rem; font-weight: 200; line-height: .9; grid-row: span 2; }
+.cond { font-size: 1.8rem; font-weight: 500; }
+.meta { font-size: 1.2rem; color: var(--dim); }
+.alerts:empty { display: none; }
+.alerts { margin-top: .8rem; }
+.alerts div { background: #3a2500; border: 1px solid var(--warn); color: var(--warn);
+  border-radius: .6rem; padding: .4rem .8rem; font-size: 1.1rem; margin-bottom: .3rem;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.alerts div.Severe, .alerts div.Extreme { background: #3a0b0b; border-color: var(--bad); color: var(--bad); }
+.hourly { list-style: none; margin: auto 0 0; padding: 0; display: grid;
+  grid-template-columns: repeat(12, 1fr); gap: .4rem; }
+.hourly li { text-align: center; background: #0b0f14; border-radius: .6rem; padding: .5rem .1rem; }
+.hourly .h { color: var(--dim); font-size: .95rem; }
+.hourly .tf { font-size: 1.5rem; font-weight: 600; margin: .2rem 0; }
+.hourly .pop { color: var(--accent); font-size: .95rem; min-height: 1.2em; }
+.hourly img { width: 2.4rem; height: 2.4rem; border-radius: .4rem; }
+
+/* radar */
+#map { flex: 1; border-radius: .8rem; background: #0b0f14; }
+.leaflet-container { background: #0b0f14 !important; font: inherit; }
+.leaflet-control-attribution { font-size: 9px !important; background: rgba(0,0,0,.5) !important;
+  color: #889 !important; } .leaflet-control-attribution a { color: #9ab !important; }
+
+/* status */
+.status { height: 2.4rem; display: flex; align-items: center; gap: .6rem; padding: 0 1.4rem;
+  color: var(--dim); font-size: 1rem; }
+.dot { width: .8rem; height: .8rem; border-radius: 50%; background: var(--warn); }
+.dot.live { background: var(--ok); } .dot.down { background: var(--bad); }
+.stale .tile { opacity: .82; }
+
+/* Portrait (2018 Model X expanded view): weather on top, calendar, then radar. */
+@media (orientation: portrait) {
+  .grid { grid-template-columns: 1fr; grid-template-rows: auto 38fr 42fr;
+    grid-template-areas: "wx" "cal" "radar"; }
+  .hourly { grid-template-columns: repeat(12, minmax(0, 1fr)); margin-top: 1rem; }
+  .hourly img { width: 2rem; height: 2rem; }
+  .temp { font-size: 5rem; }
+}

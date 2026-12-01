@@ -1,0 +1,47 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tesladash"
+version = "0.1.0"
+description = "Glanceable calendar, weather and radar dashboard for the Tesla in-car browser"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Apache-2.0" }
+dependencies = [
+  "fastapi==0.165.0",
+  "uvicorn==0.55.0",
+  "websockets==17.4",
+  "httpx==0.29.0",
+  "tzdata==2026.6",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest==9.2.0",
+  "pytest-asyncio==1.5.0",
+  "respx==0.23.1",
+  "ruff==0.17.6",
+]
+
+[project.scripts]
+tesladash = "tesladash.app:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tesladash"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
+addopts = "-q --strict-markers --strict-config"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]

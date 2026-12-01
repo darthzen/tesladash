@@ -314,10 +314,6 @@
     run("Device APIs", "battery", function () {
       return navigator.getBattery ? navigator.getBattery().then(function (b) { return { level: b.level, charging: b.charging }; }) : false;
     });
-    run("Device APIs", "window.open popup allowed (no tap)", function () {
-      var w = window.open("about:blank", "_blank");
-      if (w) { w.close(); return true; } return false;
-    });
   }
 
   // ------------------------------------------------------------- tap tests
@@ -419,7 +415,17 @@
   // ------------------------------------------------------------------- go
   env(); lang(); storage(); graphics(); media(); devices(); network();
   // Auto-send once the slowest automatic test (keepalive ping) has had time.
-  setTimeout(function () { send("auto"); }, 26000);
+  // The car's browser can be navigated away or backgrounded mid-run, so send
+  // early (synchronous checks are done by then), again at the end, and as a
+  // beacon if the page goes away before that.
+  var finalSent = false;
+  setTimeout(function () { send("early"); }, 3000);
+  setTimeout(function () { finalSent = true; send("auto"); }, 26000);
+  window.addEventListener("pagehide", function () {
+    if (finalSent || !navigator.sendBeacon) return;
+    navigator.sendBeacon("/api/probe", new Blob([JSON.stringify({ label: "pagehide", started_at: startedAt,
+      sent_at: new Date().toISOString(), href: location.href, results: R })], { type: "application/json" }));
+  });
 })();
 </script>
 </body>

@@ -87,6 +87,33 @@
     }).join("");
   }
 
+  // ------------------------------------------------------------------- spurs
+  var fmtGameDay = new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short", month: "short", day: "numeric" });
+  function renderSpurs() {
+    var sp = snap && snap.spurs, body = $("sp-body");
+    if (!sp) return;
+    $("sp-record").textContent = sp.record ? sp.record + (sp.standing ? " · " + sp.standing.replace(" in ", " ").replace(" Division", "") : "") : "";
+    var g = sp.game;
+    if (!g) { body.innerHTML = '<div class="sp-meta">No games scheduled</div>'; return; }
+    var us = '<div class="sp-team">' + (g.logo ? '<img alt="" src="' + esc(g.logo) + '">' : "") + '<div class="ab">SA</div></div>';
+    var them = '<div class="sp-team">' + (g.opponent_logo ? '<img alt="" src="' + esc(g.opponent_logo) + '">' : "") + '<div class="ab">' + esc(g.opponent_abbr) + "</div></div>";
+    var left = g.home ? them : us, right = g.home ? us : them;   // away team on the left
+    var start = new Date(g.date), html;
+    if (sp.mode === "last" || sp.mode === "live") {
+      var ls = g.home ? g.opponent_score : g.score, rs = g.home ? g.score : g.opponent_score;
+      html = '<div class="sp-label' + (sp.mode === "live" ? " live" : "") + '">' + (sp.mode === "live" ? "Live · " + esc(g.detail) : "Final · " + esc(fmtGameDay.format(start))) + "</div>" +
+        '<div class="sp-match">' + left + '<div class="sp-score">' + esc(ls) + " – " + esc(rs) + "</div>" + right + "</div>";
+      if (sp.mode === "last") html += '<div class="sp-result ' + (g.won ? "w" : "l") + '">' + (g.won ? "Win" : "Loss") + " " + (g.home ? "vs " : "at ") + esc(g.opponent) + "</div>";
+    } else {
+      html = '<div class="sp-label">Next game</div>' +
+        '<div class="sp-match">' + left + '<div class="sp-vs">' + (g.home ? "vs" : "at") + "</div>" + right + "</div>" +
+        '<div class="sp-when">' + esc(fmtGameDay.format(start)) + " · " + esc(fmtTime.format(start)) + "</div>" +
+        '<div class="sp-meta">' + (g.home ? "Home" : "Away") + (g.venue ? " · " + esc(g.venue) : "") +
+        (g.broadcasts && g.broadcasts.length ? "<br>" + esc(g.broadcasts.join(", ")) : "") + "</div>";
+    }
+    body.innerHTML = html;
+  }
+
   // ------------------------------------------------------------------ status
   function renderStatus() {
     var dot = $("conn"), live = es && es.readyState === 1 && Date.now() - lastMsg < WATCHDOG_MS;
@@ -102,7 +129,7 @@
   function apply(s, fromCache) {
     snap = s;
     if (!fromCache) { try { localStorage.setItem(CACHE_KEY, JSON.stringify(s)); } catch (e) { /* quota */ } }
-    renderCalendar(); renderWeather(); renderStatus();
+    renderCalendar(); renderWeather(); renderSpurs(); renderStatus();
   }
 
   // --------------------------------------------------------------- transport

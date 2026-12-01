@@ -24,7 +24,7 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__
+from . import __version__, spurs
 from .calendar_mock import calendar_snapshot
 from .config import Settings
 from .weather import NWSClient
@@ -42,6 +42,7 @@ class State:
         self.data: dict[str, Any] = {
             "calendar": None,
             "weather": None,
+            "spurs": None,
             "errors": {},
             "updated": {},
         }
@@ -100,6 +101,29 @@ async def _weather_loop(state: State, s: Settings) -> None:
             await asyncio.sleep(s.weather_interval_s)
 
 
+async def _spurs_loop(state: State, s: Settings) -> None:
+    """Re-pick every minute (the noon cutoff moves without new data); refetch every
+    10 min, or every minute while a game is live."""
+    raw: dict | None = None
+    fetched = 0.0
+    async with httpx.AsyncClient(
+        timeout=20, headers={"User-Agent": s.user_agent}, follow_redirects=True
+    ) as client:
+        while True:
+            live = bool(state.data.get("spurs") and state.data["spurs"].get("mode") == "live")
+            try:
+                if raw is None or time.monotonic() - fetched > (60 if live else 600):
+                    raw = await spurs.fetch(client)
+                    fetched = time.monotonic()
+                picked = spurs.pick(raw, datetime.now(UTC), s.timezone)
+                if picked != state.data.get("spurs"):
+                    await state.put("spurs", picked)
+            except Exception as exc:
+                log.warning("spurs poll failed: %s", exc)
+                await state.error("spurs", str(exc))
+            await asyncio.sleep(60)
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     s = settings or Settings()
     state = State()
@@ -114,6 +138,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             tasks = [
                 asyncio.create_task(_calendar_loop(state, s)),
                 asyncio.create_task(_weather_loop(state, s)),
+                asyncio.create_task(_spurs_loop(state, s)),
             ]
         yield
         for t in tasks:

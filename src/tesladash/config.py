@@ -11,6 +11,16 @@ def _float(name: str, default: float) -> float:
     return float(raw) if raw else default
 
 
+def read_secret(path: str) -> str | None:
+    if not path:
+        return None
+    try:
+        with open(path) as f:
+            return f.read().strip() or None
+    except OSError:
+        return None
+
+
 def _int(name: str, default: int) -> int:
     raw = os.environ.get(name)
     return int(raw) if raw else default
@@ -48,6 +58,16 @@ class Settings:
     spurs_radio_name: str = field(
         default_factory=lambda: os.environ.get("TESLADASH_SPURS_RADIO_NAME", "WOAI 1200")
     )
+    # Secrets, mounted as files from the `tesladash` Secret. Unset = mock calendar
+    # and no enrollment (open), which is what tests and local dev use.
+    ics_url_file: str = field(default_factory=lambda: os.environ.get("TESLADASH_ICS_URL_FILE", ""))
+    session_key_file: str = field(
+        default_factory=lambda: os.environ.get("TESLADASH_SESSION_KEY_FILE", "")
+    )
+    enroll_token_file: str = field(
+        default_factory=lambda: os.environ.get("TESLADASH_ENROLL_TOKEN_FILE", "")
+    )
+    ics_interval_s: int = field(default_factory=lambda: _int("TESLADASH_ICS_INTERVAL", 300))
     bind_host: str = field(default_factory=lambda: os.environ.get("TESLADASH_HOST", "0.0.0.0"))
     bind_port: int = field(default_factory=lambda: _int("TESLADASH_PORT", 8080))
     # Pollers off = tests and local dev without network.

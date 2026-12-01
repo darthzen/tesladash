@@ -21,17 +21,30 @@ from typing import Any
 
 import httpx
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, spurs
+from . import __version__, calendar_ics, spurs
 from .calendar_mock import calendar_snapshot
-from .config import Settings
+from .config import Settings, read_secret
+from .enroll import COOKIE, LIFETIME_S, Enroller
 from .weather import NWSClient
 
 log = logging.getLogger("tesladash")
 
 STATIC_DIR = files("tesladash") / "static"
+NOT_ENROLLED = (
+    "<!doctype html><meta name=viewport content='width=device-width'>"
+    "<body style='background:#07090c;color:#8a96a6;font:20px system-ui;padding:3em'>"
+    "This dashboard only opens in an enrolled browser.</body>"
+)
 PROBE_MAX_BYTES = 64 * 1024
 
 
@@ -76,13 +89,34 @@ class State:
 
 
 async def _calendar_loop(state: State, s: Settings) -> None:
-    while True:
-        try:
-            await state.put("calendar", calendar_snapshot(datetime.now(UTC), s.timezone))
-        except Exception as exc:  # keep last-known data on any failure
-            log.exception("calendar poll failed")
-            await state.error("calendar", str(exc))
-        await asyncio.sleep(s.calendar_interval_s)
+    ics_url = read_secret(s.ics_url_file)
+    if not ics_url:
+        while True:
+            try:
+                await state.put("calendar", calendar_snapshot(datetime.now(UTC), s.timezone))
+            except Exception as exc:  # keep last-known data on any failure
+                log.exception("calendar poll failed")
+                await state.error("calendar", str(exc))
+            await asyncio.sleep(s.calendar_interval_s)
+
+    # Real feed. The URL is a credential: never put it in a log line or an error.
+    async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
+        while True:
+            try:
+                r = await client.get(ics_url)
+                if r.status_code != 200:
+                    raise RuntimeError(f"calendar feed returned HTTP {r.status_code}")
+                events = await asyncio.to_thread(
+                    calendar_ics.parse_window, r.content, datetime.now(UTC), s.timezone
+                )
+                await state.put(
+                    "calendar", calendar_ics.snapshot(events, datetime.now(UTC), s.timezone)
+                )
+            except Exception as exc:
+                msg = str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__
+                log.warning("calendar feed failed: %s", msg)
+                await state.error("calendar", msg)
+            await asyncio.sleep(s.ics_interval_s)
 
 
 async def _weather_loop(state: State, s: Settings) -> None:
@@ -146,6 +180,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         for t in tasks:
             with contextlib.suppress(asyncio.CancelledError):
                 await t
+
+    enroller = Enroller(read_secret(s.session_key_file), read_secret(s.enroll_token_file))
+    protected = {"/", "/api/snapshot", "/api/stream", "/api/probe/results", "/api/probe/heartbeats"}
 
     app = FastAPI(
         title="tesladash", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None
@@ -309,6 +346,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return Response(status_code=204)
 
     @app.middleware("http")
+    async def device_gate(request: Request, call_next):
+        # Calendar and probe data are for the enrolled browser (the car) only.
+        if request.url.path in protected and not enroller.valid(request.cookies.get(COOKIE)):
+            if request.url.path == "/":
+                return HTMLResponse(
+                    NOT_ENROLLED, status_code=403, headers={"Cache-Control": "no-store"}
+                )
+            return JSONResponse({"error": "not enrolled"}, status_code=403)
+        return await call_next(request)
+
+    @app.get("/enroll/{token}")
+    async def enroll(token: str) -> Response:
+        cookie = enroller.redeem(token)
+        if cookie is None:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        log.info("ENROLL a browser was enrolled")
+        resp = RedirectResponse("/", status_code=303)
+        resp.set_cookie(
+            COOKIE, cookie, max_age=LIFETIME_S, httponly=True, secure=True, samesite="lax", path="/"
+        )
+        return resp
+
+    @app.middleware("http")
     async def static_revalidate(request: Request, call_next):
         # Cloudflare edge-caches .js/.css by extension when the origin is silent,
         # which would pin the car to a stale front end after a deploy. no-cache
@@ -322,10 +382,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     return app
 
 
+class RedactEnroll(logging.Filter):
+    """The enrollment token is in the URL path; keep it out of the access log."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                "/enroll/[redacted]" if isinstance(x, str) and x.startswith("/enroll/") else x
+                for x in record.args
+            )
+        return True
+
+
 def main() -> None:
     import uvicorn
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    # httpx logs full request URLs at INFO; the calendar URL is a secret.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("uvicorn.access").addFilter(RedactEnroll())
     s = Settings()
     uvicorn.run(
         create_app(s),

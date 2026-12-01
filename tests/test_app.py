@@ -36,6 +36,11 @@ def test_health_and_pages(client):
     assert leaflet.status_code == 200 and leaflet.headers["cache-control"] == "no-cache"
 
 
+def test_config_carries_radio(client):
+    r = client.get("/api/config").json()["spurs_radio"]
+    assert r["url"].startswith("https://") and r["name"]
+
+
 def test_snapshot_shape(client):
     s = client.get("/api/snapshot").json()
     assert {"calendar", "weather", "errors", "updated", "version", "server_time"} <= s.keys()

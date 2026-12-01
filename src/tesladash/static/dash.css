@@ -43,6 +43,10 @@ h2 { margin: 0; font-size: 1.5rem; font-weight: 600; letter-spacing: .02em; }
 .sp-result.w { color: var(--ok); } .sp-result.l { color: var(--bad); }
 .sp-when { font-size: 1.5rem; font-weight: 600; text-align: center; }
 .sp-meta { color: var(--dim); font-size: 1rem; text-align: center; }
+.sp-radio { font: inherit; font-size: 1.15rem; font-weight: 600; color: var(--fg); background: #1b2330;
+  border: 1px solid var(--line); border-radius: .8rem; padding: .7rem 1rem; margin-top: .6rem; }
+.sp-radio.on { background: #3a0b0b; border-color: var(--bad); }
+.sp-radio.live-game { border-color: var(--bad); }
 
 /* calendar */
 .clock { font-size: 2.6rem; font-weight: 300; font-variant-numeric: tabular-nums; }
@@ -129,7 +133,16 @@ h2 { margin: 0; font-size: 1.5rem; font-weight: 600; letter-spacing: .02em; }
 }
 
 @media (orientation: portrait) {
-  .grid { grid-template-columns: 1fr 1fr; grid-template-rows: auto minmax(0, 3fr) minmax(0, 2fr);
+  /* Full view: no hourly strip; calendar+Spurs row kept short so radar gets the height. */
+  .hourly { display: none; }
+  .sp-body { gap: .35rem; }
+  .sp-team img { width: 2.9rem; height: 2.9rem; }
+  .sp-team .ab { font-size: .95rem; }
+  .sp-score { font-size: 2.1rem; }
+  .sp-when { font-size: 1.25rem; }
+  .sp-meta { font-size: .9rem; }
+  .sp-radio { padding: .45rem .8rem; margin-top: .3rem; font-size: 1.05rem; }
+  .grid { grid-template-columns: 1fr 1fr; grid-template-rows: auto minmax(0, 2fr) minmax(0, 3fr);
     grid-template-areas: "wx wx" "cal spurs" "radar radar"; }
   .spurs { display: flex; }
   /* calendar is half width here: tighter rows */

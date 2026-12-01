@@ -160,7 +160,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/config")
     async def config() -> dict[str, Any]:
-        return {"lat": s.lat, "lon": s.lon, "timezone": s.timezone, "version": __version__}
+        return {
+            "lat": s.lat,
+            "lon": s.lon,
+            "timezone": s.timezone,
+            "version": __version__,
+            "spurs_radio": {
+                "url": s.spurs_radio_url,
+                "hls": s.spurs_radio_hls,
+                "name": s.spurs_radio_name,
+            },
+        }
 
     @app.get("/api/snapshot")
     async def snapshot() -> JSONResponse:

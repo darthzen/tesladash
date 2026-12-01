@@ -112,6 +112,54 @@
         (g.broadcasts && g.broadcasts.length ? "<br>" + esc(g.broadcasts.join(", ")) : "") + "</div>";
     }
     body.innerHTML = html;
+    $("sp-radio").classList.toggle("live-game", sp.mode === "live");
+  }
+
+  // Spurs radio: plays in-page (the car's browser has no tabs, so a link would
+  // replace the dashboard). Needs a tap. Direct AAC stream first; if playback has
+  // not advanced after 8 s, lazy-load hls.js and switch to the station's HLS feed.
+  var radioName = "radio", hls = null, watchdog = null;
+  function setupRadio(r) {
+    if (!r || !r.url) return;
+    var btn = $("sp-radio"), audio = $("sp-audio");
+    radioName = r.name || radioName;
+    btn.hidden = false;
+    var label = function () {
+      var on = !audio.paused;
+      btn.classList.toggle("on", on);
+      btn.textContent = on ? "■ Stop · " + radioName : "▶ Listen · " + radioName;
+    };
+    var stop = function () {
+      clearTimeout(watchdog);
+      if (hls) { hls.destroy(); hls = null; }
+      audio.pause(); audio.removeAttribute("src"); audio.load();
+      label();   // load() drops the queued pause event, so relabel directly
+    };
+    var viaHls = function () {
+      var go = function () {
+        if (!window.Hls || !Hls.isSupported()) { btn.textContent = "Stream unavailable · tap to retry"; return; }
+        hls = new Hls();
+        hls.on(Hls.Events.ERROR, function (e, d) { if (d.fatal) { stop(); btn.textContent = "Stream error · tap to retry"; } });
+        hls.loadSource(r.hls);
+        hls.attachMedia(audio);
+        audio.play().catch(function () {});
+      };
+      if (window.Hls) go(); else loadScript("/static/vendor/hls.light.min.js", go);
+    };
+    btn.addEventListener("click", function () {
+      if (!audio.paused || hls) { stop(); return; }
+      audio.src = r.url;   // fresh connection each time: it's a live stream
+      audio.play().catch(function () {});
+      var t0 = audio.currentTime;
+      clearTimeout(watchdog);
+      watchdog = setTimeout(function () {
+        if (audio.currentTime <= t0 + 1 && r.hls) { audio.pause(); audio.removeAttribute("src"); audio.load(); viaHls(); }
+      }, 8000);
+    });
+    audio.addEventListener("playing", label);
+    audio.addEventListener("pause", label);
+    audio.addEventListener("error", function () { if (!hls && r.hls) viaHls(); });
+    label();
   }
 
   // ------------------------------------------------------------------ status
@@ -233,6 +281,7 @@
 
   fetch("/api/config").then(function (r) { return r.json(); }).then(function (c) {
     TZ = c.timezone || TZ;
+    setupRadio(c.spurs_radio);
     var go = function () { startRadar(c.lat, c.lon); };
     if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 2000 }); else setTimeout(go, 500);
   }).catch(function () { setTimeout(function () { startRadar(30.47, -97.62); }, 500); });

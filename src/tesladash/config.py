@@ -33,6 +33,21 @@ class Settings:
         default_factory=lambda: _int("TESLADASH_CALENDAR_INTERVAL", 60)
     )
     sse_keepalive_s: float = field(default_factory=lambda: _float("TESLADASH_SSE_KEEPALIVE", 15.0))
+    # Spurs radio: WOAI 1200 AM (English flagship) via iHeart's stable stream URL;
+    # it redirects to a tokenized CDN URL, so never pin the redirect target.
+    spurs_radio_url: str = field(
+        default_factory=lambda: os.environ.get(
+            "TESLADASH_SPURS_RADIO_URL", "https://stream.revma.ihrhls.com/zc2361"
+        )
+    )
+    spurs_radio_hls: str = field(
+        default_factory=lambda: os.environ.get(
+            "TESLADASH_SPURS_RADIO_HLS", "https://stream.revma.ihrhls.com/zc2361/hls.m3u8?hls=true"
+        )
+    )
+    spurs_radio_name: str = field(
+        default_factory=lambda: os.environ.get("TESLADASH_SPURS_RADIO_NAME", "WOAI 1200")
+    )
     bind_host: str = field(default_factory=lambda: os.environ.get("TESLADASH_HOST", "0.0.0.0"))
     bind_port: int = field(default_factory=lambda: _int("TESLADASH_PORT", 8080))
     # Pollers off = tests and local dev without network.

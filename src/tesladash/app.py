@@ -273,6 +273,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def favicon() -> Response:
         return Response(status_code=204)
 
+    @app.middleware("http")
+    async def static_revalidate(request: Request, call_next):
+        # Cloudflare edge-caches .js/.css by extension when the origin is silent,
+        # which would pin the car to a stale front end after a deploy. no-cache
+        # = always revalidate (ETag / Last-Modified make that a cheap 304).
+        response = await call_next(request)
+        if request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     return app
 

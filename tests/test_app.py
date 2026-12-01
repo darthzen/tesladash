@@ -32,7 +32,8 @@ def test_health_and_pages(client):
     assert "<title>Tesla Screen Probe</title>" in client.get("/screen").text
     sw = client.get("/sw.js")
     assert sw.status_code == 200 and "javascript" in sw.headers["content-type"]
-    assert client.get("/static/vendor/leaflet.js").status_code == 200
+    leaflet = client.get("/static/vendor/leaflet.js")
+    assert leaflet.status_code == 200 and leaflet.headers["cache-control"] == "no-cache"
 
 
 def test_snapshot_shape(client):
